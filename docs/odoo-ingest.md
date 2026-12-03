@@ -1,0 +1,105 @@
+# Odoo → BigQuery (`odoo-ingest`)
+
+Copies Odoo models into `fabspeed-dw-prod.raw_odoo`. Code: [`jobs/odoo-ingest`](../jobs/odoo-ingest).
+
+## Connection
+
+| Setting | Value |
+|---|---|
+| Odoo | 17.0+e (Enterprise), https://fabspeed.odoo.com |
+| Database | `fabspeed-odoo1-master-796464` |
+| API | JSON-RPC at `/jsonrpc` (Odoo 17 has no JSON-2 API) |
+| Login | kabeer@llamacapital.partners, using an API key (not the password) |
+| Key | Secret Manager `odoo-api-key`, latest version |
+
+The job sees exactly what that Odoo user can see. If the user loses access to Sales or Accounting, the affected tables stop updating, and the weekly sweep refuses to run (see the safety stop under Modes).
+
+Odoo has deprecated JSON-RPC from version 19 and will remove it in a later version. All Odoo calls go through `odoo_ingest/odoo_client.py`, so moving to JSON-2 after an Odoo upgrade only means changing that file.
+
+## Tables
+
+| Table | Odoo model | Filter | Rows at first load (2026-12-03) |
+|---|---|---|---|
+| `res_partner` | res.partner | includes archived | 141,139 |
+| `product_category` | product.category | | 81 |
+| `product_template` | product.template | includes archived | 11,624 |
+| `product_product` | product.product | includes archived | 11,627 |
+| `product_pricelist` | product.pricelist | includes archived | 14 |
+| `sale_order` | sale.order | all states, since 2020-01-17 | 61,487 |
+| `sale_order_line` | sale.order.line | | 210,948 |
+| `account_move` | account.move | customer invoices and credit notes only (`out_invoice`, `out_refund`) | 45,360 |
+| `account_move_line` | account.move.line | lines of those moves only | 296,079 |
+
+Models are configured in [`odoo_ingest/config.py`](../jobs/odoo-ingest/odoo_ingest/config.py). Parent models (orders, invoices) are listed before their line models.
+
+### Columns
+
+Every **stored** field the Odoo user can read is copied, including custom `x_` and Studio fields. These are skipped:
+
+- file and image fields (`binary`)
+- one2many lists (the child tables already hold those links)
+- chatter, activity and token fields (`message_*`, `activity_*`, `website_message*`, `access_*`, `signup_token`)
+
+| Odoo type | BigQuery |
+|---|---|
+| many2one | `<field>` INT64 (the id) **and** `<field>__display` STRING (its name), e.g. `pricelist_id`, `pricelist_id__display` |
+| many2many | `<field>` ARRAY&lt;INT64&gt; |
+| integer | INT64 |
+| float, monetary | FLOAT64 (cast to NUMERIC in staging for money math) |
+| boolean | BOOL |
+| date | DATE |
+| datetime | TIMESTAMP, **UTC** |
+| char, text, html, selection, reference | STRING |
+| json, properties | STRING (JSON text) |
+
+Odoo returns `False` for empty values. These become `NULL`, except in boolean fields. Every row also has `_loaded_at`, the time of the run that last wrote it.
+
+Fields worth knowing on `sale_order`: `big_commerce_order_id` (the BigCommerce order number; note it is not `bc_order_id`), `pricelist_id` / `pricelist_id__display`, `x_received_via`, `date_order` (the confirmation date for confirmed orders), `state`.
+
+## Modes
+
+| Mode | When | What it does |
+|---|---|---|
+| `incremental` | hourly (default) | Reads records whose `write_date` is at or after the newest one already loaded, minus 60 minutes, plus **every line of a changed order or invoice**. Updates or inserts them by `id` with a MERGE. Then deletes lines of those changed parents that no longer exist in Odoo. A table that doesn't exist yet gets a full load instead, and so do line tables whose parent was fully reloaded in the same run. |
+| `full` | manual | Re-reads everything and replaces the table. |
+| `sweep` | weekly | Lists all current ids per model and deletes rows whose id no longer exists (records hard-deleted in Odoo). **Safety stop:** it refuses to delete more than 5% of a table, or more than 10 rows if the table is small, so an Odoo access problem can't wipe a table. |
+
+Why lines are re-read through their parent: editing an order in Odoo can delete or rewrite lines without changing each line's own `write_date`.
+
+Other behaviour:
+- New fields added in Odoo appear as new nullable columns on the next run.
+- Each model runs independently. If one fails, the others still run, a line model is skipped when its parent failed, and the job exits with an error, which triggers the alert.
+- Odoo calls retry with backoff on timeouts and on HTTP 429/5xx responses.
+
+## Under the hood
+
+For each model, a run:
+
+1. calls `fields_get` and builds the column list and BigQuery schema
+2. searches for the ids to read, then reads them 500 at a time
+3. writes them in chunks to a temporary `_stage_<table>`, which expires after 2 days
+4. replaces (full) or MERGEs (incremental) into the real table, then runs the line delete
+5. appends a row to `_load_log`
+
+The first full load took about 22 minutes. The two line tables took longest (5 and 7 minutes).
+
+## Settings (environment)
+
+| Variable | Value |
+|---|---|
+| `ODOO_URL` | https://fabspeed.odoo.com |
+| `ODOO_DB` | fabspeed-odoo1-master-796464 |
+| `ODOO_LOGIN` | kabeer@llamacapital.partners |
+| `ODOO_API_KEY` | from Secret Manager `odoo-api-key:latest` |
+| `BQ_PROJECT` | fabspeed-dw-prod |
+| `BQ_DATASET` | raw_odoo |
+
+The job resources are 1 CPU, 2 GiB memory and 1 retry. The task timeout is 8 hours for `odoo-ingest` and 2 hours for the sweep. All of these are set in `deploy.sh`.
+
+## Adding another Odoo model
+
+1. Add a `ModelSpec` to `MODELS` in `config.py`. Put it after its parent, and set `parent_model` / `parent_field` if it is a line model.
+2. Add a test if the model needs special filtering.
+3. Run `bash deploy.sh deploy`. The next hourly run sees the new table doesn't exist yet and loads it in full.
+
+Planned next: `helpdesk.ticket`, `mrp.production`, `stock.picking`.

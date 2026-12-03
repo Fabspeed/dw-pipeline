@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# Secrets and credentials — never commit
+.env
+*.key
+*-key.json
+*credentials*.json
+service-account*.json
+fabspeed-dw-prod-*.json
+
+# Build / editor
+*.tgz
+*.zip
+.DS_Store
+.idea/
+.vscode/

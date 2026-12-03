@@ -1,0 +1,20 @@
+{
+  "displayName": "Odoo ingest job failed",
+  "combiner": "OR",
+  "conditions": [
+    {
+      "displayName": "Error logged by odoo-ingest jobs",
+      "conditionMatchedLog": {
+        "filter": "resource.type=\"cloud_run_job\" AND resource.labels.job_name=(\"odoo-ingest\" OR \"odoo-ingest-sweep\") AND (severity>=ERROR OR textPayload=~\"^ERROR \")"
+      }
+    }
+  ],
+  "alertStrategy": {
+    "notificationRateLimit": {"period": "3600s"},
+    "autoClose": "86400s"
+  },
+  "documentation": {
+    "content": "An Odoo to BigQuery run failed. Check the Cloud Run job logs and raw_odoo._load_log (status <> 'ok').",
+    "mimeType": "text/markdown"
+  }
+}
