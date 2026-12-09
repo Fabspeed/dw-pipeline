@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fabspeed Product Review</title>
+<meta name="claude:search" content="A review queue for new or incomplete products from Odoo and BigCommerce, read from and written to BigQuery. Reviewers filter the list, open a product to see what is missing next to suggested categories and fitment, and verify, edit or ignore it. Looks like a clean audit worksheet with a summary bar and a two-pane list and detail layout; also called a product data QA tool or PIM review inbox.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: an audit worksheet for the product team
+   IDEA a QA inspection sheet: each product is a line item with its defects listed and a sign-off column
+   PICTURE the queue itself, headed by the open count on a yellow slab and a stacked bar of what is missing
+   COLOUR white ground, ink #101418, warm yellow #ffd84a for the key figure and selection, slate for quiet text, red for defects
+   TYPE Manrope 800 display + Manrope
+   LAYOUT laptop: summary strip, filters, list left and detail right; phone: summary, filters, list, detail opens over it */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#101418);--ink:light-dark(#101418,#eef1f4);--mute:light-dark(#5b6672,#9aa6b2);--line:light-dark(#e3e7ec,#2a313a);--panel:light-dark(#f6f7f9,#171c23);--y:#ffd84a;--yink:#101418;--red:light-dark(#c0262d,#ff7a7f);--grn:light-dark(#1f7a4d,#5fd39a);--blue:light-dark(#2b5cd6,#8fb0ff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Manrope,system-ui,sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:9px 14px;min-height:40px;font-weight:600}
+button:hover{border-color:var(--ink)}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--blue);outline-offset:1px}
+button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}button:disabled{opacity:.45;cursor:default}
+input,select,textarea{font-size:16px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--bg);min-height:40px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{padding:20px max(4vw,16px) 14px;border-bottom:1px solid var(--line);display:grid;grid-template-columns:auto minmax(0,1fr);gap:24px;align-items:end}
+.top h1{font-size:clamp(28px,3.4vw,40px);line-height:1.05;letter-spacing:-.02em;margin:0 0 4px;font-weight:800;text-wrap:balance}
+.top p{margin:0;color:var(--mute);font-size:14px}
+.kf{background:var(--y);color:var(--yink);padding:10px 16px;border-radius:6px;display:inline-flex;gap:10px;align-items:baseline;margin-top:10px}
+.kf b{font-size:clamp(30px,4vw,44px);font-weight:800;line-height:1}
+.bars{display:grid;gap:6px}
+.bar{display:grid;grid-template-columns:9.5em minmax(0,1fr) 4.5em;gap:10px;align-items:center;font-size:13px}
+.bar i{display:block;height:14px;background:var(--ink);border-radius:2px}.bar i.r{background:var(--red)}
+.bar span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:760px){.top{grid-template-columns:1fr}}
+</style>
+<header class="top">
+  <div>
+    <h1>Product review queue</h1>
+    <p id="sub">Odoo and BigCommerce products that are new or missing data. BigQuery is the master.</p>
+    <div class="kf"><b id="kOpen">–</b><span id="kLbl">open products</span></div>
+  </div>
+  <div class="bars" id="bars" aria-label="What is missing"></div>
+</header>
+
+<style>
+.filters{display:flex;flex-wrap:wrap;gap:8px;padding:12px max(4vw,16px);border-bottom:1px solid var(--line);align-items:center}
+.filters input[type=search]{flex:1 1 220px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0;min-height:38px}.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.status{padding:8px max(4vw,16px);font-size:14px;color:var(--mute);display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.status .err{color:var(--red);font-weight:600}
+.notice{margin:16px max(4vw,16px);padding:16px 18px;border:1px solid var(--line);border-left:6px solid var(--y);border-radius:8px;background:var(--panel)}
+.notice h2{margin:0 0 6px;font-size:20px}.notice ol{margin:6px 0 0;padding-left:20px}
+</style>
+<div class="filters">
+  <input type="search" id="q" placeholder="Search SKU, name or category" aria-label="Search">
+  <div class="seg" id="cls" role="group" aria-label="Product class">
+    <button data-v="" aria-pressed="true">All</button><button data-v="Web product" aria-pressed="false">Web products</button><button data-v="Internal part" aria-pressed="false">Internal parts</button>
+  </div>
+  <select id="reason" aria-label="Missing"><option value="">Anything missing</option></select>
+  <select id="sort" aria-label="Sort">
+    <option value="rev">Sort: net sales, last 365 days</option><option value="new">Sort: newest first</option><option value="sku">Sort: SKU</option>
+  </select>
+  <button id="reload">Refresh</button>
+  <button id="copyFix" title="Copies a tab-separated list for the Odoo / BigCommerce fix workbook">Copy fix list</button>
+</div>
+<div class="status" id="status" role="status">Connecting to BigQuery…</div>
+<div class="notice" id="setup" hidden>
+  <h2 id="setupH">Connect BigQuery to start reviewing</h2>
+  <p id="setupP">This page reads the queue from and writes decisions to <code>fabspeed-dw-prod</code> with your own Google access, through the claude.ai connector named <b>BigQuery</b>.</p>
+  <ol>
+    <li>In claude.ai, open Settings, then Connectors, and add the custom connector <code>https://bigquery.googleapis.com/mcp</code> named <b>BigQuery</b>.</li>
+    <li>Sign in with your Fabspeed Google account when asked.</li>
+    <li>Reload this page and allow the connector when asked.</li>
+  </ol>
+</div>
+
+<style>
+.work{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);border-top:1px solid var(--line)}
+.list{border-right:1px solid var(--line);max-height:calc(100vh - 60px);overflow:auto}
+.row{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:10px;padding:12px max(2vw,14px);border-bottom:1px solid var(--line);cursor:pointer;align-items:start}
+.row:hover{background:var(--panel)}.row.sel{background:color-mix(in srgb,var(--y) 28%,var(--bg));box-shadow:inset 4px 0 0 var(--y)}
+.row input{width:18px;height:18px;min-height:0;margin-top:4px}
+.sku{font-weight:700;overflow-wrap:anywhere}.nm{color:var(--mute);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+.tag{font-size:12px;border:1px solid color-mix(in srgb,var(--red) 45%,transparent);color:var(--red);border-radius:4px;padding:1px 6px}
+.tag.k{color:var(--mute);border-color:var(--line)}.tag.w{color:light-dark(#7a5a00,#ffd84a);border-color:color-mix(in srgb,#d4a000 50%,transparent);border-style:dashed}.warn{color:light-dark(#7a5a00,#ffd84a);font-weight:600}.tag.n{background:var(--y);color:var(--yink);border-color:var(--y)}
+.amt{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:14px}
+.more{padding:14px;text-align:center}
+.empty{padding:32px max(2vw,14px);color:var(--mute)}
+.bulk{position:sticky;top:0;z-index:2;background:var(--ink);color:var(--bg);padding:8px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.bulk button{background:var(--y);color:var(--yink);border-color:var(--y);min-height:36px}
+</style>
+<main class="work" id="work">
+  <section class="list" id="list" aria-label="Products to review"></section>
+
+<style>
+.detail{padding:18px max(2.5vw,16px) 40px;max-height:calc(100vh - 60px);overflow:auto}
+.detail h2{font-size:24px;line-height:1.1;letter-spacing:-.01em;margin:0 0 4px;overflow-wrap:anywhere}
+.detail h3{font-size:15px;margin:20px 0 8px}
+.kv{display:grid;grid-template-columns:10em minmax(0,1fr);gap:4px 12px;font-size:14px}.kv dt{color:var(--mute)}.kv dd{margin:0;overflow-wrap:anywhere}
+.miss{color:var(--red);font-weight:600}.sug{color:var(--blue)}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 4px}
+.acts .ok{background:var(--grn);border-color:var(--grn);color:#fff}
+form.ed{display:grid;gap:10px;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--panel);margin-top:12px}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.veh{display:grid;grid-template-columns:1.1fr 1.1fr 1fr 5em 5em auto;gap:6px;align-items:center;margin-bottom:6px}.veh .vs{grid-column:1/-1;min-height:64px}.veh select:disabled{opacity:.5}
+@media(max-width:820px){.veh{grid-template-columns:1fr 1fr}}.g5{display:grid;grid-template-columns:1.2fr 1fr 1fr .7fr .7fr auto;gap:6px;align-items:center}
+label{font-size:13px;color:var(--mute);display:grid;gap:3px}
+.fit{width:100%;border-collapse:collapse;font-size:13px}.fit td,.fit th{border-bottom:1px solid var(--line);padding:5px 6px;text-align:left}
+.scroll{overflow-x:auto}
+.hint{font-size:13px;color:var(--mute)}
+@media(max-width:820px){.work{grid-template-columns:1fr}.list,.detail{max-height:none;border-right:0}.detail{border-top:3px solid var(--y)}.g3{grid-template-columns:1fr}.g5{grid-template-columns:1fr 1fr}}
+</style>
+  <section class="detail" id="detail" aria-live="polite"><p class="hint">Select a product to see what it needs.</p></section>
+</main>
+
+<script>
+{
+const CONN = "BigQuery", TOOL = "execute_sql", PROJECT = "fabspeed-dw-prod";
+const CORE = ["Exhaust","Air Intake","Tuning","Packages"];
+const S = {rows:[], cls:"", reason:"", q:"", sort:"rev", sel:null, picked:new Set(), shown:150, opts:{}, busy:false};
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const lit = v => v == null || v === "" ? "NULL" : "'" + String(v).replace(/\\/g,"\\\\").replace(/'/g,"\\'").replace(/\n/g,"\\n") + "'";
+const num = v => v == null || v === "" || isNaN(+v) ? "NULL" : String(+v);
+const money = v => v == null ? "" : "$" + Math.round(+v).toLocaleString();
+let mcp = null;
+
+function setStatus(html, err){ $("status").innerHTML = err ? '<span class="err">' + html + '</span>' : html; }
+
+// BigQuery results arrive as {schema:{fields}, rows:[{f:[{v}]}]} (REST shape) or as plain objects.
+function toRows(p){
+  if (typeof p === "string") { try { p = JSON.parse(p); } catch { return []; } }
+  if (!p) return [];
+  if (Array.isArray(p)) return p;
+  const fields = p.schema?.fields || p.result?.schema?.fields;
+  const rows = p.rows || p.result?.rows || [];
+  if (!fields || !rows.length || !rows[0]?.f) return rows;
+  const conv = (f, v) => {
+    if (v == null) return null;
+    if (f.mode === "REPEATED") return (v || []).map(x => conv({...f, mode:"NULLABLE"}, x?.v ?? x));
+    if (f.type === "RECORD" || f.type === "STRUCT") return Object.fromEntries(f.fields.map((g,i) => [g.name, conv(g, v.f?.[i]?.v)]));
+    if (["INTEGER","INT64","FLOAT","FLOAT64","NUMERIC","BIGNUMERIC"].includes(f.type)) return +v;
+    if (f.type === "BOOLEAN" || f.type === "BOOL") return v === true || v === "true";
+    return v;
+  };
+  return rows.map(r => Object.fromEntries(fields.map((f,i) => [f.name, conv(f, r.f[i]?.v)])));
+}
+
+async function sql(query){
+  const res = await mcp.callTool(CONN, TOOL, {projectId: PROJECT, query, timeoutMs: 90000}, {cache:false});
+  const p = res.payload ?? res.structuredContent;
+  if (p && p.jobComplete === false) throw {code:"tool_error", message:"BigQuery is still running the query. Try Refresh in a minute."};
+  return toRows(p);
+}
+
+function explain(e){
+  const c = e?.code;
+  if (c === "server_not_connected" || c === "not_granted" || c === "capability_disabled" || c === "held_export") { $("setup").hidden = false; return "The BigQuery connector isn't available on this page yet."; }
+  if (c === "needs_reauth") return "Your BigQuery sign-in has lapsed. Reconnect BigQuery in claude.ai Settings, Connectors.";
+  if (c === "not_in_manifest" || c === "approval_required") return "This page needs your permission to use BigQuery. Use Refresh to be asked again.";
+  if (c === "selection_required") return "You have more than one connector named BigQuery. Choose one when claude.ai asks.";
+  if (c === "blocked_by_policy") return "The execute_sql tool is unavailable for you on this page.";
+  if (c === "server_unavailable") return "BigQuery didn't answer in time. Try Refresh.";
+  if (c === "tool_error") { const m = String(e.message || "").slice(0, 300); return "BigQuery refused the query: " + esc(m); }
+  return "Something went wrong talking to BigQuery (" + esc(c || "error") + ").";
+}
+
+const QUEUE_SQL = `SELECT sku, product_class, ARRAY_TO_STRING(reasons,'|') AS reasons, ARRAY_TO_STRING(warnings,'|') AS warnings, is_new, product_name, odoo_category,
+  in_odoo, in_bigcommerce, bc_product_id, bc_is_visible, bc_url, bc_brand, ARRAY_TO_STRING(bc_categories,' · ') AS bc_categories,
+  bc_price, bc_weight, bc_width, bc_height, bc_depth, bc_description_length, bc_image_count, bc_page_title,
+  FORMAT_TIMESTAMP('%Y-%m-%d', created_at) AS created, net_sales_365d, CAST(last_invoiced AS STRING) AS last_invoiced,
+  in_catalog, catalog_item_type, catalog_product_sku, main_category, product_category, product_sub_category, brand, fitment_count,
+  suggested_main_category, suggested_product_category, suggested_product_sub_category, category_basis,
+  suggested_make, suggested_model, suggested_generation, fitment_basis, suggested_brand, review_status, decided_by
+FROM quality.product_review_queue`;
+
+async function load(){
+  if (!mcp) return;
+  setStatus("Loading the queue…");
+  try {
+    S.rows = await sql(QUEUE_SQL);
+    S.rows.forEach(r => { r.rs = r.reasons ? r.reasons.split("|") : []; r.ws = r.warnings ? r.warnings.split("|") : []; });
+    $("setup").hidden = true;
+    setStatus(S.rows.length.toLocaleString() + " products loaded from BigQuery at " + new Date().toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) + ".");
+    render();
+    if (!S.opts.main) loadOptions();
+  } catch (e) { setStatus(explain(e), true); }
+}
+
+async function loadOptions(){
+  try {
+    const [c, f, veh] = await Promise.all([
+      sql("SELECT DISTINCT main_category AS a, product_category AS b, product_sub_category AS c FROM ref.product_catalog WHERE main_category IS NOT NULL"),
+      sql("SELECT DISTINCT brand AS d FROM ref.product_fitment"),
+      sql("SELECT make, model, generation, year_start, year_end, years_label, ARRAY_TO_STRING(ARRAY(SELECT s.sub_model FROM UNNEST(sub_models) s), '|') AS subs FROM ref.vehicle_generations ORDER BY make, model, year_start, generation")
+    ]);
+    S.veh = veh;
+    const u = (rows,k) => [...new Set(rows.map(r => r[k]).filter(Boolean))].sort();
+    S.opts = {main:u(c,"a"), prod:u(c,"b"), sub:u(c,"c"), brand:u(f,"d")};
+    document.body.insertAdjacentHTML("beforeend", Object.entries(S.opts).map(([k,v]) => '<datalist id="dl-' + k + '">' + v.map(x => '<option value="' + esc(x) + '">').join("") + "</datalist>").join(""));
+  } catch {}
+}
+
+function filtered(){
+  const q = S.q.toLowerCase();
+  let r = S.rows.filter(x => (!S.cls || x.product_class === S.cls) && (!S.reason || x.rs.includes(S.reason)) &&
+    (!q || [x.sku, x.product_name, x.main_category, x.product_category, x.odoo_category].some(v => String(v || "").toLowerCase().includes(q))));
+  const by = {rev:(a,b) => (b.net_sales_365d || 0) - (a.net_sales_365d || 0) || String(b.created).localeCompare(String(a.created)),
+    new:(a,b) => String(b.created).localeCompare(String(a.created)), sku:(a,b) => a.sku.localeCompare(b.sku)}[S.sort];
+  return r.sort(by);
+}
+
+function render(){
+  const all = S.rows;
+  $("kOpen").textContent = all.length.toLocaleString();
+  const counts = {};
+  all.forEach(r => r.rs.forEach(k => counts[k] = (counts[k] || 0) + 1));
+  const top = Object.entries(counts).sort((a,b) => b[1] - a[1]);
+  const max = top[0]?.[1] || 1;
+  $("bars").innerHTML = top.slice(0,6).map(([k,n]) => '<div class="bar"><span>' + esc(k.replace("BigCommerce: ","BC: ")) + '</span><i class="' + (k.startsWith("New internal") ? "" : "r") + '" style="width:' + (n / max * 100).toFixed(1) + '%"></i><span>' + n.toLocaleString() + "</span></div>").join("");
+  const sel = $("reason"), cur = S.reason;
+  sel.innerHTML = '<option value="">Anything missing</option>' + top.map(([k,n]) => '<option value="' + esc(k) + '">' + esc(k) + " (" + n + ")</option>").join("");
+  sel.value = cur;
+  const rows = filtered();
+  const picked = [...S.picked].filter(s => rows.some(r => r.sku === s));
+  const bulk = picked.length ? '<div class="bulk"><b>' + picked.length + ' selected</b><button id="bulkV">Accept suggestions and verify</button><button id="bulkX">Clear</button></div>' : "";
+  $("list").innerHTML = bulk + (rows.length ? rows.slice(0, S.shown).map(r =>
+    '<div class="row' + (r.sku === S.sel ? " sel" : "") + '" data-sku="' + esc(r.sku) + '"><input type="checkbox" aria-label="Select ' + esc(r.sku) + '"' + (S.picked.has(r.sku) ? " checked" : "") + '>' +
+    '<div><div class="sku">' + esc(r.sku) + '</div><div class="nm">' + esc(r.product_name || "") + '</div><div class="tags">' +
+    (r.is_new ? '<span class="tag n">New</span>' : "") + '<span class="tag k">' + esc(r.product_class) + "</span>" +
+    (r.review_status === "edited" ? '<span class="tag k">Edited</span>' : "") + r.rs.map(k => '<span class="tag">' + esc(k) + "</span>").join("") + r.ws.map(k => '<span class="tag w" title="Warning: does not put the product in the queue">' + esc(k) + "</span>").join("") +
+    '</div></div><div class="amt">' + money(r.net_sales_365d) + "</div></div>").join("") +
+    (rows.length > S.shown ? '<div class="more"><button id="more">Show ' + Math.min(150, rows.length - S.shown) + " more of " + (rows.length - S.shown) + "</button></div>" : "")
+    : '<div class="empty">Nothing matches these filters.</div>');
+  renderDetail();
+}
+
+function field(label, cur, sug, missing){
+  const v = cur != null && cur !== "" ? esc(cur) : missing ? '<span class="miss">Missing</span>' : '<span class="hint">—</span>';
+  return "<dt>" + label + "</dt><dd>" + v + (sug && sug !== cur ? ' <span class="sug">→ suggested ' + esc(sug) + "</span>" : "") + "</dd>";
+}
+
+async function renderDetail(){
+  const r = S.rows.find(x => x.sku === S.sel), d = $("detail");
+  if (!r) { d.innerHTML = '<p class="hint">Select a product to see what it needs.</p>'; return; }
+  const core = CORE.includes(r.main_category || r.suggested_main_category);
+  const bc = r.in_bigcommerce ? '<h3>BigCommerce</h3><dl class="kv">' +
+    field("Product", r.bc_product_id ? "#" + r.bc_product_id + (r.bc_is_visible ? "" : " (hidden)") : null) +
+    field("Categories", r.bc_categories, null, true) + field("Brand", r.bc_brand, null, true) +
+    field("Price", r.bc_price > 0 ? money(r.bc_price) : null, null, true) + field("Weight", r.bc_weight > 0 ? r.bc_weight : null, null, true) +
+    field("Dimensions", r.bc_width > 0 && r.bc_height > 0 && r.bc_depth > 0 ? r.bc_width + " × " + r.bc_height + " × " + r.bc_depth : null, null, true) +
+    field("Description", r.bc_description_length >= 50 ? r.bc_description_length + " characters" : null, null, true) +
+    field("Images", r.bc_image_count > 0 ? r.bc_image_count : null, null, true) + "<dt>SEO title</dt><dd>" + (r.bc_page_title ? esc(r.bc_page_title) : '<span class="warn">Missing (warning only)</span>') + "</dd>" +
+    "</dl><p class=\"hint\">BigCommerce fields are fixed in BigCommerce: use Copy fix list for the workbook.</p>" : "";
+  d.innerHTML = "<h2>" + esc(r.sku) + '</h2><div class="hint">' + esc(r.product_name || "") + "</div>" +
+    '<div class="tags">' + r.rs.map(k => '<span class="tag">' + esc(k) + "</span>").join("") + r.ws.map(k => '<span class="tag w">' + esc(k) + "</span>").join("") + "</div>" +
+    '<div class="acts"><button class="ok" id="aV">' + (needsSuggestion(r) ? "Accept suggestion and verify" : "Verify") + '</button><button id="aE">Edit</button><button id="aI">Ignore</button></div>' +
+    '<div id="formHost"></div>' +
+    '<h3>Classification</h3><dl class="kv">' +
+    field("Class", r.product_class) + field("Odoo category", r.odoo_category) + field("In catalog", r.in_catalog ? (r.catalog_item_type || "Yes") + (r.catalog_product_sku && r.catalog_product_sku !== r.sku ? " of " + r.catalog_product_sku : "") : null, null, true) +
+    field("Main category", r.main_category, r.suggested_main_category, true) + field("Product category", r.product_category, r.suggested_product_category, true) +
+    field("Sub-category", r.product_sub_category, r.suggested_product_sub_category, true) + field("Brand", r.brand, r.suggested_brand, r.product_class === "Web product") +
+    "</dl>" + (r.category_basis ? '<p class="hint">Category suggestion: ' + esc(r.category_basis) + "</p>" : "") +
+    '<h3>Make / model / generation</h3><div id="fitHost" class="hint">' + (r.fitment_count ? "Loading " + r.fitment_count + " rows…" : core ? '<span class="miss">Required for ' + esc(r.main_category || r.suggested_main_category) + ", none yet.</span>" : "Not required for this category.") + "</div>" +
+    (r.suggested_make ? '<p class="hint">Suggested: <span class="sug">' + esc([r.suggested_make, r.suggested_model, r.suggested_generation].filter(Boolean).join(" / ")) + "</span> (" + esc(r.fitment_basis || "") + ")</p>" : "") +
+    bc + '<h3>Sales</h3><dl class="kv">' + field("Created", r.created) + field("Net sales, 365 days", money(r.net_sales_365d)) + field("Last invoiced", r.last_invoiced) + field("Last decision", r.review_status === "open" ? null : r.review_status + " by " + r.decided_by) + "</dl>";
+  if (r.fitment_count) {
+    try {
+      const key = r.catalog_product_sku || r.sku;
+      const f = await sql("SELECT brand, make, model, generation, years_label FROM ref.product_fitment WHERE product_sku = " + lit(key) + " ORDER BY make, model, generation LIMIT 200");
+      if (S.sel === r.sku && $("fitHost")) $("fitHost").innerHTML = '<div class="scroll"><table class="fit"><tr><th>Make</th><th>Model</th><th>Generation</th><th>Years</th></tr>' + f.map(x => "<tr><td>" + esc(x.make) + "</td><td>" + esc(x.model) + "</td><td>" + esc(x.generation) + "</td><td>" + esc(x.years_label) + "</td></tr>").join("") + "</table></div>";
+    } catch (e) { if ($("fitHost")) $("fitHost").textContent = "Couldn't load fitment rows."; }
+  }
+}
+
+const needsSuggestion = r => !(r.main_category && r.product_category && r.product_sub_category) && !!r.suggested_main_category;
+
+function editForm(r){
+  const v = (a, b) => esc(a ?? b ?? "");
+  $("formHost").innerHTML = '<form class="ed" id="ed"><div class="g3">' +
+    '<label>Main category<input id="fMain" list="dl-main" value="' + v(r.main_category, r.suggested_main_category) + '"></label>' +
+    '<label>Product category<input id="fProd" list="dl-prod" value="' + v(r.product_category, r.suggested_product_category) + '"></label>' +
+    '<label>Sub-category<input id="fSub" list="dl-sub" value="' + v(r.product_sub_category, r.suggested_product_sub_category) + '"></label></div>' +
+    '<div class="g3"><label>Item type<select id="fType">' + ["Product","SKU","Non SKU Product"].map(t => "<option" + ((r.catalog_item_type || (r.product_class === "Internal part" ? "Non SKU Product" : "Product")) === t ? " selected" : "") + ">" + t + "</option>").join("") + '</select></label>' +
+    '<label>Parent product SKU (for a SKU)<input id="fParent" value="' + v(r.catalog_product_sku !== r.sku ? r.catalog_product_sku : "") + '"></label>' +
+    '<label>Brand<input id="fBrand" list="dl-brand" value="' + v(r.brand, r.suggested_brand) + '"></label></div>' +
+    '<div><b style="font-size:14px">Vehicles (make / model / generation / years)</b> <span class="hint">These belong to the parent product, so every SKU under it gets them. A product can fit many vehicles. Choose “Universal” for one that fits all.</span></div>' +
+    '<div id="fitCur" class="hint">' + (r.fitment_count ? "Loading current vehicles…" : "No vehicles yet.") + '</div>' +
+    '<div id="fitRows"></div><div><button type="button" id="addFit">Add a vehicle</button></div>' +
+    '<label>Note<textarea id="fNote" rows="2"></textarea></label>' +
+    '<div class="acts"><button class="pri" type="submit">Save and mark edited</button><button type="button" id="fCancel">Cancel</button></div></form>';
+  const add = (pre) => $("fitRows").appendChild(vehRow(pre || {}));
+  if (!r.fitment_count && r.suggested_make) add({make: r.suggested_make, model: r.suggested_model, generation: r.suggested_generation});
+  $("addFit").onclick = () => add();
+  $("fitRows").onclick = e => { if (e.target.matches("button.rm")) e.target.closest(".veh").remove(); };
+  if (r.fitment_count) loadCurrentVehicles(r);
+  $("fCancel").onclick = () => $("formHost").innerHTML = "";
+  $("ed").onsubmit = e => { e.preventDefault(); saveEdit(r); };
+}
+
+const uniq = a => [...new Set(a)];
+function vehRow(pre){
+  const div = document.createElement("div");
+  div.className = "veh";
+  div.innerHTML = '<select class="vm" aria-label="Make"></select><select class="vmo" aria-label="Model"></select><select class="vg" aria-label="Generation"></select>' +
+    '<input class="y1" placeholder="From" inputmode="numeric" aria-label="First model year"><input class="y2" placeholder="To" inputmode="numeric" aria-label="Last model year (blank = present)">' +
+    '<button type="button" class="rm" aria-label="Remove vehicle">×</button><select class="vs" multiple aria-label="Sub-models (optional; none = all)" hidden></select>';
+  const q = c => div.querySelector(c);
+  const [mk, mo, ge, y1, y2, vs] = [".vm", ".vmo", ".vg", ".y1", ".y2", ".vs"].map(q);
+  const veh = S.veh || [];
+  const opts = (sel, list, first) => sel.replaceChildren(new Option(first, ""), ...list.map(v => new Option(v, v)));
+  const gen = () => veh.find(v => v.make === mk.value && v.model === mo.value && v.generation === ge.value);
+  const fillYears = () => {
+    const g = gen();
+    y1.value = g && g.year_start != null ? g.year_start : "";
+    y2.value = g && g.year_end != null ? g.year_end : "";
+    y2.placeholder = g && g.year_end == null ? "present" : "To";
+    vs.replaceChildren(...(g && g.subs ? g.subs.split("|").map(x => new Option(x, x)) : []));
+    vs.hidden = !vs.options.length;
+  };
+  const fillGens = () => { opts(ge, veh.filter(v => v.make === mk.value && v.model === mo.value).map(v => v.generation), mo.value ? "All generations" : "—"); ge.disabled = !mo.value; fillYears(); };
+  const fillModels = () => { opts(mo, uniq(veh.filter(v => v.make === mk.value).map(v => v.model)), mk.value ? "All models" : "—"); mo.disabled = !mk.value; fillGens(); };
+  opts(mk, uniq(veh.map(v => v.make)), "Universal (fits all)");
+  mk.onchange = fillModels; mo.onchange = fillGens; ge.onchange = fillYears;
+  if (pre.make) mk.value = pre.make;
+  fillModels();
+  if (pre.model) { mo.value = pre.model; fillGens(); }
+  if (pre.generation) { ge.value = pre.generation; fillYears(); }
+  return div;
+}
+function readVehicles(){
+  return [...$("fitRows").querySelectorAll(".veh")].map(d => {
+    const v = c => d.querySelector(c).value.trim();
+    return {make: v(".vm"), model: v(".vmo"), generation: v(".vg"), y1: v(".y1"), y2: v(".y2"), subs: [...d.querySelector(".vs").selectedOptions].map(o => o.value)};
+  });
+}
+async function loadCurrentVehicles(r){
+  const key = r.catalog_product_sku || r.sku;
+  try {
+    const f = await sql("SELECT make, model, generation, years_label FROM ref.product_fitment WHERE product_sku = " + lit(key) + " ORDER BY make, model, generation, years_label");
+    S.curFit = f;
+    if (!$("fitCur")) return;
+    $("fitCur").innerHTML = f.length ? '<div class="scroll"><table class="fit"><tr><th>Make</th><th>Model</th><th>Generation</th><th>Years</th><th>Remove</th></tr>' +
+      f.map((x, i) => "<tr><td>" + esc(x.make) + "</td><td>" + esc(x.model) + "</td><td>" + esc(x.generation) + "</td><td>" + esc(x.years_label) + '</td><td><input type="checkbox" class="fitDel" data-i="' + i + '" aria-label="Remove this vehicle"></td></tr>').join("") + "</table></div>" : "No vehicles yet.";
+  } catch (e) { if ($("fitCur")) $("fitCur").textContent = "Couldn't load the current vehicles."; }
+}
+
+function catalogMerge(r, x){
+  return `MERGE ref.product_catalog T USING (SELECT ${lit(r.sku)} AS sku) S ON T.sku = S.sku
+WHEN MATCHED THEN UPDATE SET main_category = ${lit(x.main)}, product_category = ${lit(x.prod)}, product_sub_category = ${lit(x.sub)},
+  item_type = ${lit(x.type)}, product_sku = ${lit(x.parent || r.sku)}, record_source = 'review_app', updated_by = SESSION_USER(), updated_at = CURRENT_TIMESTAMP()
+WHEN NOT MATCHED THEN INSERT (sku, sku_raw, item_type, product_sku, main_category, product_category, product_sub_category, track_only, fs_mto, eo_req, is_flagged_inactive, loaded_at, record_source, updated_by, updated_at)
+  VALUES (${lit(r.sku)}, ${lit(r.sku)}, ${lit(x.type)}, ${lit(x.parent || r.sku)}, ${lit(x.main)}, ${lit(x.prod)}, ${lit(x.sub)}, FALSE, FALSE, FALSE, FALSE, CURRENT_TIMESTAMP(), 'review_app', SESSION_USER(), CURRENT_TIMESTAMP())`;
+}
+function changeLog(sku, table, action, changes){
+  if (!changes.length) return null;
+  return "INSERT ref.product_change_log (sku, table_name, action, field, old_value, new_value, changed_by) VALUES " +
+    changes.map(c => `(${lit(sku)}, ${lit(table)}, ${lit(action)}, ${lit(c[0])}, ${lit(c[1])}, ${lit(c[2])}, SESSION_USER())`).join(", ");
+}
+const decision = (r, d, note) => `INSERT ref.product_review_log (sku, decision, product_class, reasons, note, decided_by) VALUES (${lit(r.sku)}, ${lit(d)}, ${lit(r.product_class)}, ${lit(r.rs.join("; "))}, ${lit(note)}, SESSION_USER())`;
+
+async function run(stmts, done){
+  if (S.busy) return; S.busy = true;
+  setStatus("Saving to BigQuery…");
+  try { for (const s of stmts.filter(Boolean)) await sql(s); setStatus(done); await load(); }
+  catch (e) { setStatus(explain(e) + " Nothing after the failed step was saved; Refresh shows what was.", true); }
+  finally { S.busy = false; }
+}
+
+function catChanges(r, x){
+  return [["main_category", r.main_category, x.main], ["product_category", r.product_category, x.prod], ["product_sub_category", r.product_sub_category, x.sub],
+    ["item_type", r.catalog_item_type, x.type], ["product_sku", r.catalog_product_sku, x.parent || r.sku]].filter(c => (c[1] ?? "") !== (c[2] ?? ""));
+}
+
+function verify(r){
+  const st = [];
+  if (needsSuggestion(r)) {
+    const x = {main:r.main_category || r.suggested_main_category, prod:r.product_category || r.suggested_product_category, sub:r.product_sub_category || r.suggested_product_sub_category,
+      type:r.catalog_item_type || (r.product_class === "Internal part" ? "Non SKU Product" : "Product"), parent:r.catalog_product_sku};
+    st.push(catalogMerge(r, x), changeLog(r.sku, "product_catalog", r.in_catalog ? "update" : "insert", catChanges(r, x)));
+  }
+  st.push(decision(r, "verified", needsSuggestion(r) ? "Accepted suggested category" : null));
+  return st;
+}
+
+async function saveEdit(r){
+  const g = id => $(id).value.trim();
+  const x = {main:g("fMain"), prod:g("fProd"), sub:g("fSub"), type:g("fType"), parent:g("fParent"), brand:g("fBrand"), note:g("fNote")};
+  if (!x.main || !x.prod || !x.sub) { setStatus("All three category levels are needed.", true); return; }
+  const fits = readVehicles();
+  const bad = fits.find(f => (f.y1 && !/^\d{4}$/.test(f.y1)) || (f.y2 && !/^\d{4}$/.test(f.y2)) || (f.y1 && f.y2 && +f.y2 < +f.y1));
+  if (bad) { setStatus("Model years must be four-digit years, with the last year not before the first.", true); return; }
+  const dels = [...document.querySelectorAll("#fitCur .fitDel:checked")].map(c => (S.curFit || [])[+c.dataset.i]).filter(Boolean);
+  const keeps = (r.fitment_count || 0) - dels.length + fits.length;
+  if (CORE.includes(x.main) && keeps <= 0) { setStatus(x.main + " is a core category: it needs at least one vehicle, or “Universal” for a product that fits all.", true); return; }
+  const key = x.parent || r.sku;
+  const label = f => f.make ? [f.make, f.model || "All models", f.generation || "All generations", f.y1 ? f.y1 + "-" + (f.y2 || "present") : ""].filter(Boolean).join(" / ") : "Universal";
+  const st = [catalogMerge(r, x), changeLog(r.sku, "product_catalog", r.in_catalog ? "update" : "insert", catChanges(r, x))];
+  for (const d of dels) {
+    st.push(`DELETE FROM ref.product_fitment WHERE product_sku = ${lit(key)} AND make = ${lit(d.make)} AND model = ${lit(d.model)} AND generation = ${lit(d.generation)} AND IFNULL(years_label, '') = ${lit(d.years_label || "")}`);
+  }
+  if (dels.length) st.push(changeLog(r.sku, "product_fitment", "delete", dels.map(d => ["vehicle", [d.make, d.model, d.generation, d.years_label].filter(Boolean).join(" / "), null])));
+  if (fits.length) {
+    st.push("INSERT ref.product_fitment (product_sku, brand, make, model, generation, years_label, year_start, year_end, is_current_generation, sub_models, sub_model_count, is_universal, loaded_at, record_source, updated_by, updated_at) VALUES " +
+      fits.map(f => `(${lit(key)}, ${lit(x.brand)}, ${lit(f.make || "Universal")}, ${lit(f.model || "All / Unspecified")}, ${lit(f.generation || "All / Unspecified")}, ${lit(f.y1 ? f.y1 + "-" + (f.y2 || "present") : null)}, ${num(f.y1)}, ${num(f.y2)}, ${f.y1 && !f.y2 ? "TRUE" : "FALSE"}, ${lit(f.subs.join(", ") || null)}, ${f.subs.length ? f.subs.length : "NULL"}, ${f.make ? "FALSE" : "TRUE"}, CURRENT_TIMESTAMP(), 'review_app', SESSION_USER(), CURRENT_TIMESTAMP())`).join(", "));
+    st.push(changeLog(r.sku, "product_fitment", "insert", fits.map(f => ["vehicle", null, label(f)])));
+  }
+  if (x.brand && x.brand !== r.brand && !fits.length && r.fitment_count) {
+    st.push(`UPDATE ref.product_fitment SET brand = ${lit(x.brand)}, record_source = 'review_app', updated_by = SESSION_USER(), updated_at = CURRENT_TIMESTAMP() WHERE product_sku = ${lit(key)}`);
+    st.push(changeLog(r.sku, "product_fitment", "update", [["brand", r.brand, x.brand]]));
+  }
+  st.push(decision(r, "edited", x.note || null));
+  await run(st, "Saved " + r.sku + ". It leaves the queue once nothing is missing.");
+}
+
+function ignore(r){
+  $("formHost").innerHTML = '<form class="ed" id="ig"><label>Why ignore ' + esc(r.sku) + '?<input id="igN" placeholder="e.g. discontinued, internal only, duplicate"></label><div class="acts"><button class="pri" type="submit">Ignore</button><button type="button" id="igC">Cancel</button></div></form>';
+  $("igC").onclick = () => $("formHost").innerHTML = "";
+  $("ig").onsubmit = e => { e.preventDefault(); run([decision(r, "ignored", $("igN").value.trim() || null)], "Ignored " + r.sku + "."); };
+}
+
+async function copyFix(){
+  const rows = filtered().filter(r => r.rs.concat(r.ws).some(k => k.startsWith("BigCommerce")));
+  if (!rows.length) { setStatus("No BigCommerce or Odoo fixes in the current view."); return; }
+  const head = ["SKU","System","BC product id","Product","What to fix","Net sales 365d"];
+  const tsv = [head, ...rows.map(r => [r.sku, r.rs.includes("BigCommerce SKU not in Odoo") ? "Odoo" : "BigCommerce", r.bc_product_id ?? "", r.product_name ?? "",
+    r.rs.filter(k => k.startsWith("BigCommerce")).concat(r.ws.map(k => k + " (warning)")).join("; "), r.net_sales_365d ?? ""])].map(a => a.map(v => String(v).replace(/[\t\n]/g, " ")).join("\t")).join("\n");
+  try { await navigator.clipboard.writeText(tsv); setStatus("Copied " + rows.length + " rows. Paste them into the fix workbook."); }
+  catch { setStatus("Your browser blocked the clipboard. Try again from the page in claude.ai.", true); }
+}
+
+$("q").oninput = e => { S.q = e.target.value; S.shown = 150; render(); };
+$("reason").onchange = e => { S.reason = e.target.value; S.shown = 150; render(); };
+$("sort").onchange = e => { S.sort = e.target.value; render(); };
+$("cls").onclick = e => { const b = e.target.closest("button"); if (!b) return; S.cls = b.dataset.v; S.shown = 150; [...$("cls").children].forEach(x => x.setAttribute("aria-pressed", x === b)); render(); };
+$("reload").onclick = load;
+$("copyFix").onclick = copyFix;
+$("list").onclick = e => {
+  if (e.target.id === "more") { S.shown += 150; render(); return; }
+  if (e.target.id === "bulkX") { S.picked.clear(); render(); return; }
+  if (e.target.id === "bulkV") { const rs = S.rows.filter(r => S.picked.has(r.sku)); S.picked.clear(); run(rs.flatMap(verify), "Verified " + rs.length + " products."); return; }
+  const row = e.target.closest(".row"); if (!row) return;
+  const sku = row.dataset.sku;
+  if (e.target.matches("input")) { e.target.checked ? S.picked.add(sku) : S.picked.delete(sku); render(); return; }
+  S.sel = sku; render();
+  if (innerWidth < 820) $("detail").scrollIntoView({behavior:"smooth"});
+};
+$("detail").onclick = e => {
+  const r = S.rows.find(x => x.sku === S.sel); if (!r) return;
+  if (e.target.id === "aV") run(verify(r), "Verified " + r.sku + ".");
+  if (e.target.id === "aE") { if (!S.veh) { setStatus("Loading the vehicle list…"); loadOptions().then(() => { setStatus("Vehicle list loaded."); editForm(r); }); } else editForm(r); }
+  if (e.target.id === "aI") ignore(r);
+};
+
+(async () => {
+  try { mcp = await window.claude?.use?.("mcp"); } catch { mcp = null; }
+  if (!mcp) { setStatus("This view can't reach your connectors. Open the page in claude.ai."); $("setup").hidden = false; return; }
+  load();
+})();
+}
+</script>
+</body>
+</html>
