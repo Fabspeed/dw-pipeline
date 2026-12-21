@@ -57,6 +57,7 @@ All times are US Eastern unless noted.
 | Google Ads campaign-daily export | Windsor.ai task 55675 | Daily 10:00 UTC | `raw_ads.google_ads_campaign_daily` |
 | Meta Ads campaign-daily export | Windsor.ai task 55678 | Daily 10:00 UTC | `raw_ads.meta_ads_campaign_daily` |
 | CallRail calls export | Windsor.ai task 55679 | Daily 10:00 UTC | `raw_ads.callrail_calls` |
+| `reputation-ingest`: Google reviews, REVIEWS.io, monitor platform scores | Cloud Run job, us-east4 | Daily 07:43 | `raw_reputation.*`, `raw_reviewsio.*` ([docs](docs/reputation.md)) |
 
 Failures in either Odoo job email kabeer@fabspeed.com through the Cloud Monitoring alert policy **"Odoo ingest job failed"**. Windsor task status (OK, failed, backfill running) is shown in the Windsor dashboard under Destinations → BigQuery.
 
@@ -68,12 +69,15 @@ jobs/odoo-ingest/        Odoo → raw_odoo extractor (Python, Cloud Run job)
   tests/                 unit tests against a fake Odoo and a fake warehouse
   deploy.sh              setup / deploy / schedule commands for Google Cloud
   Dockerfile
-ops/monitoring/          Cloud Monitoring alert policy (JSON)
+jobs/reputation-ingest/  Google reviews (via Windsor API), REVIEWS.io and monitor scores -> BigQuery (Cloud Run job)
+models/reputation/       staging views and marts.reputation_daily
+ops/monitoring/          Cloud Monitoring alert policies (JSON)
 ops/checks/              SQL spot checks to run after loads or changes
 docs/
   architecture.md        projects, datasets, service accounts, permissions
   odoo-ingest.md         how the Odoo job works and what it loads
   windsor-ads.md         Windsor export tasks: fields, settings, decisions
+  reputation.md          reviews and reputation scores: sources, tables, read_status, setup
   runbook.md             day-to-day operations and fixing failures
 ```
 
