@@ -29,6 +29,9 @@ Odoo has deprecated JSON-RPC from version 19 and will remove it in a later versi
 | `sale_order_line` | sale.order.line | | 210,948 |
 | `account_move` | account.move | customer invoices and credit notes only (`out_invoice`, `out_refund`) | 45,360 |
 | `account_move_line` | account.move.line | lines of those moves only | 296,079 |
+| `helpdesk_team` | helpdesk.team | includes archived; first loaded 2026-12-21 | 35 |
+| `helpdesk_stage` | helpdesk.stage | `fold` = closing stage (Closed, Resolved - Confirmation Pending) | 19 |
+| `helpdesk_ticket` | helpdesk.ticket | includes archived (3,890); since 2020-02-20; `partner_id`, `sale_order_id` for joins | 11,037 |
 
 Models are configured in [`odoo_ingest/config.py`](../jobs/odoo-ingest/odoo_ingest/config.py). Parent models (orders, invoices) are listed before their line models.
 
@@ -102,4 +105,24 @@ The job resources are 1 CPU, 2 GiB memory and 1 retry. The task timeout is 8 hou
 2. Add a test if the model needs special filtering.
 3. Run `bash deploy.sh deploy`. The next hourly run sees the new table doesn't exist yet and loads it in full.
 
-Planned next: `helpdesk.ticket`, `mrp.production`, `stock.picking`.
+Helpdesk (`helpdesk.team`, `helpdesk.stage`, `helpdesk.ticket`) added 2026-12-21.
+
+Planned next: `mrp.production`, `stock.picking`.
+
+## Helpdesk views
+
+- `staging.stg_odoo__helpdesk_tickets` (`models/staging/stg_odoo__helpdesk_tickets.sql`): one row per ticket with
+  status (Open / Closed / Archived from the stage's `fold` flag and `active`), days open, SLA and response times,
+  customer (via `stg_odoo__partners`), sales order (`sale_order_id`, else the Studio "Sales Order" field) and
+  product (`product_id`, else the Studio "SKU" field). Holds customer email, phone and the ticket text: engineers only.
+- `marts.fct_helpdesk_tickets` (`models/marts/fct_helpdesk_tickets.sql`): the same rows without contact details,
+  subject or description. A view, so the hourly `build_marts` scheduled query needs no change.
+
+Things to know:
+- `days_open` is null for 3,022 archived 2020-era tickets that have no close or stage-change date.
+- `first_response_hours` is near 0 for most tickets (median 0.0), most likely because Odoo counts the automatic
+  acknowledgement email as the first response. Don't report it as a real response time.
+- Only 9 tickets created in 2025 link to a sales order (vs 359-513 in other years).
+- 251 tickets point at products that aren't in `stg_odoo__products`, mostly placeholder SKUs
+  (`001-0000-001-00`, `NO DATA REQUIRED`).
+- `tag_ids` are Odoo tag ids only; tag names are not loaded (not needed for reporting).
