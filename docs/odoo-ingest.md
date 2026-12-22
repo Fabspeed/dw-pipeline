@@ -102,4 +102,6 @@ The job resources are 1 CPU, 2 GiB memory and 1 retry. The task timeout is 8 hou
 2. Add a test if the model needs special filtering.
 3. Run `bash deploy.sh deploy`. The next hourly run sees the new table doesn't exist yet and loads it in full.
 
-Planned next: `helpdesk.ticket`, `mrp.production`, `stock.picking`.
+Helpdesk (`helpdesk.team`, `helpdesk.stage`, `helpdesk.ticket`) added 2026-12-21.
+
+Planned next: `mrp.production`, `stock.picking`.

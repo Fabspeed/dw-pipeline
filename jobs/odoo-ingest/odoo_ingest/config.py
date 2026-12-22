@@ -47,6 +47,11 @@ MODELS: list[ModelSpec] = [
         parent_model="account.move",
         parent_field="move_id",
     ),
+    # Helpdesk: teams and stages are small lookup tables (stage.fold marks closing stages);
+    # tickets carry partner_id and sale_order_id for joins to customers and orders.
+    ModelSpec("helpdesk.team", "helpdesk_team"),
+    ModelSpec("helpdesk.stage", "helpdesk_stage"),
+    ModelSpec("helpdesk.ticket", "helpdesk_ticket"),
 ]
 
 # Field types that are never copied: file contents and reverse relations
