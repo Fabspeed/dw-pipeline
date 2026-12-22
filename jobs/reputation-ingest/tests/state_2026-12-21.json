@@ -1,0 +1,120 @@
+{
+ "run": {
+  "run_id": "2026-12-21T12:03Z-cloud-daily",
+  "run_type": "cloud_daily",
+  "window_start": "2026-12-20T12:03Z",
+  "window_end": "2026-12-21T12:03Z",
+  "notes": "Cloud daily, Monday. Prior state: 2026-12-21-local-deep (written 11:06Z today). Google API (last_90dT) read cleanly: 12 reviews, total 392 / avg 4.6, identical to prior state; no NEW, EDITED or NEWLY ANSWERED reviews; 2 unreplied (David Jennings 1-star, Joseph Bruni 5-star). Assignment sheet read (read only): unchanged; david-jennings, jeremy-miller and joseph-bruni have no row; jeff-r row is stale (ignored). BBB profile, BBB complaints, eBay and Trustpilot fetches returned stored copies dated 2026-12-11, 2026-11-15, 2026-10-04 and 2026-10-18 respectively - not fresh reads, logged blocked (never 'no new reviews'). Theme/Reddit/forum WebSearch sweep returned nothing datable in the window. Yelp, Facebook, Instagram, YouTube comments and other browser-only surfaces deferred_to_local (last deep read 2026-12-21). Nothing new filed."
+ },
+ "baselines": {
+  "google": {
+   "total_count": 392,
+   "average_rating": 4.6,
+   "unreplied_count": 2,
+   "unreplied_one_star": 1
+  },
+  "yelp": {
+   "count": 76,
+   "rating": 3.2,
+   "not_recommended": 100
+  },
+  "bbb": {
+   "letter_rating": "B-",
+   "accredited": false,
+   "complaints_3y": 1,
+   "reviews": 1,
+   "review_rating": 1
+  },
+  "trustpilot": {
+   "score": 3.7,
+   "reviews": 1
+  },
+  "facebook": {
+   "recommend_pct": 88,
+   "reviews": 590,
+   "followers": "143K"
+  },
+  "instagram": {
+   "followers": "100K"
+  },
+  "ebay": {
+   "positive_pct": 100,
+   "items_sold": 137
+  },
+  "youtube_owned": {
+   "subscribers": "18.7K",
+   "as_of": "2026-12-21"
+  },
+  "revdex": {
+   "reviews": 27,
+   "as_of": "2026-12-21"
+  },
+  "indeed": {
+   "review_count": 13,
+   "rating": 3.3,
+   "most_recent_review_date": "2025-07-06",
+   "as_of": "2026-12-21"
+  },
+  "glassdoor": {
+   "rating": 3.8,
+   "reviews": 62,
+   "as_of": "2026-12-21"
+  }
+ },
+ "coverage": [
+  {
+   "surface": "BBB profile (2026-12-20 fetch returned a stored copy stamped 2026-12-11; not a fresh read; B-, not accredited, 1 review, 1 complaint per stored copy)",
+   "status": "blocked",
+   "last_read": "2026-12-11",
+   "owner": "cloud"
+  },
+  {
+   "surface": "eBay store (2026-12-20 WebFetch returned a stored copy dated 2026-10-04; not a fresh read)",
+   "status": "blocked",
+   "last_read": "2026-12-04",
+   "owner": "cloud"
+  },
+  {
+   "surface": "Trustpilot (2026-12-20 fetch returned stored copy dated 2026-10-18; unverifiable from cloud)",
+   "status": "blocked",
+   "last_read": "2026-11-17",
+   "owner": "cloud"
+  },
+  {
+   "surface": "RevDex (read in full via browser, no dates in the page's markup)",
+   "status": "ok",
+   "last_read": "2026-12-21",
+   "owner": "deep"
+  },
+  {
+   "surface": "Yelp",
+   "status": "ok",
+   "last_read": "2026-12-21",
+   "owner": "deep"
+  },
+  {
+   "surface": "Facebook",
+   "status": "ok",
+   "last_read": "2026-12-21",
+   "owner": "deep"
+  },
+  {
+   "surface": "eBay store + feedback detail (weekly, browser)",
+   "status": "ok",
+   "last_read": "2026-12-21",
+   "owner": "deep"
+  },
+  {
+   "surface": "Facebook group post on X-pipe cats-delete triggering CEL (robots.txt)",
+   "status": "blocked",
+   "last_read": null,
+   "owner": "cloud"
+  },
+  {
+   "surface": "Yelp / Facebook / Instagram / YouTube comments (browser-only)",
+   "status": "deferred_to_local",
+   "last_read": "2026-12-21",
+   "owner": "deep"
+  }
+ ]
+}
