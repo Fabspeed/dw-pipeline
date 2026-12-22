@@ -125,4 +125,4 @@ Things to know:
 - Only 9 tickets created in 2025 link to a sales order (vs 359-513 in other years).
 - 251 tickets point at products that aren't in `stg_odoo__products`, mostly placeholder SKUs
   (`001-0000-001-00`, `NO DATA REQUIRED`).
-- `tag_ids` are ids only until `helpdesk.tag` is loaded.
+- `tag_ids` are Odoo tag ids only; tag names are not loaded (not needed for reporting).
