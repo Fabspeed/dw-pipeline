@@ -29,6 +29,9 @@ Odoo has deprecated JSON-RPC from version 19 and will remove it in a later versi
 | `sale_order_line` | sale.order.line | | 210,948 |
 | `account_move` | account.move | customer invoices and credit notes only (`out_invoice`, `out_refund`) | 45,360 |
 | `account_move_line` | account.move.line | lines of those moves only | 296,079 |
+| `helpdesk_team` | helpdesk.team | includes archived; first loaded 2026-12-21 | 35 |
+| `helpdesk_stage` | helpdesk.stage | `fold` = closing stage (Closed, Resolved - Confirmation Pending) | 19 |
+| `helpdesk_ticket` | helpdesk.ticket | includes archived (3,890); since 2020-02-20; `partner_id`, `sale_order_id` for joins | 11,037 |
 
 Models are configured in [`odoo_ingest/config.py`](../jobs/odoo-ingest/odoo_ingest/config.py). Parent models (orders, invoices) are listed before their line models.
 
